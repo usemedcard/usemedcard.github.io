@@ -373,7 +373,15 @@ const brl=n=>isNaN(n)?'Valor X':n.toLocaleString('pt-BR',{style:'currency',curre
 const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 // Preços de exemplo: trocar aqui quando a Amanda definir
 const PAY_HANDLE='nursecard'; // InfiniteTag da InfinitePay ($nursecard)
-const payUrl=v=>'https://pay.infinitepay.io/'+PAY_HANDLE+'/'+v.toFixed(2).replace('.',',');
+// Link de pagamento pela API da InfinitePay (sem chave): itens em centavos + frete
+const cents=v=>Math.round(v*100);
+async function payLink(){
+  const items=Object.entries(cart).map(([k,q])=>({description:products[k].name,price:cents(products[k].price),quantity:q}));
+  if(ship.uf)items.push({description:'Frete '+ship.opt.toUpperCase()+' ('+ship.uf+')',price:cents(freight()),quantity:1});
+  const r=await fetch('https://api.checkout.infinitepay.io/links',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({handle:PAY_HANDLE,items,redirect_url:location.origin+location.pathname+'?pago=1',customer:{name:form.nome,phone_number:form.zap.replace(/\D/g,'')}})});
+  if(!r.ok)throw new Error(r.status);
+  const d=await r.json();const u=d.url||d.link||d.checkout_url||d.payment_url||(d.data&&(d.data.url||d.data.link));
+  if(!u)throw new Error('sem link');return u}
 const products={
   kit:{name:'Kit Básico · 01, 02 e 03',price:NaN,color:'#A0DED3'},
   cordao:{name:'Cordão sublimado + mosquetão',price:NaN,color:'#E8749F'}
@@ -430,7 +438,7 @@ function render(){
     const txt=`Pedido MedCard\n${summary()}\nSubtotal: ${brl(total())}\nFrete ${ship.opt.toUpperCase()} (${ship.uf}): ${brl(freight())}\nTotal: ${brl(grand())}\nPagamento: ${form.pay==='pix'?'Pix':'Cartão em até 4x'}\nNome: ${form.nome}\nWhatsApp: ${form.zap}\nCEP: ${ship.cep}\nEndereço: ${form.end}`;
     db.innerHTML=`<div class="done"><h3>Obrigada, ${esc(form.nome.split(' ')[0])}!</h3><p>Seu pedido está reservado. Falta só pagar para confirmar a sua vaga na pré-venda.</p><pre id="ordTxt"></pre></div>`;
     $('ordTxt').textContent=txt;
-    df.innerHTML=(isNaN(grand())?`<a class="btn btn-c" href="https://ig.me/m/usemedcard">Enviar pedido pelo Instagram</a><p style="font-size:14px;color:var(--sub)">Os valores da pré-venda saem em breve. Copie o resumo e mande no Instagram @usemedcard para garantir a sua vaga.</p>`:`<a class="btn btn-c" href="${payUrl(grand())}">Pagar ${brl(grand())} na InfinitePay</a><p style="font-size:14px;color:var(--sub)">Pix ou cartão em até 4x, na página segura da InfinitePay. Já inclui o frete. Depois, mande o resumo no Instagram @usemedcard.</p>`)+`<button class="btn-l" id="copyOrd">Copiar resumo do pedido</button><button class="btn-o" id="newOrd">Fazer outro pedido</button>`;
+    df.innerHTML=(isNaN(grand())?`<a class="btn btn-c" href="https://ig.me/m/usemedcard">Enviar pedido pelo Instagram</a><p style="font-size:14px;color:var(--sub)">Os valores da pré-venda saem em breve. Copie o resumo e mande no Instagram @usemedcard para garantir a sua vaga.</p>`:`<button class="btn-c" id="payIP">Pagar ${brl(grand())} na InfinitePay</button><p class="msg" id="payErr"></p><p style="font-size:14px;color:var(--sub)">Pix ou cartão em até 4x, na página segura da InfinitePay. Já inclui o frete. Depois, mande o resumo no Instagram @usemedcard.</p>`)+`<button class="btn-l" id="copyOrd">Copiar resumo do pedido</button><button class="btn-o" id="newOrd">Fazer outro pedido</button>`;
     return;
   }
   if(!count()){
@@ -479,6 +487,7 @@ document.addEventListener('click',e=>{
       const miss=['nome','zap','end'].filter(i=>!form[i]);
       if(miss.length){$('err').textContent='Preencha nome, WhatsApp e endereço.';$(miss[0]).focus();return}
       step='done';render();break}
+    case 'payIP':{t.disabled=true;t.textContent='Abrindo a InfinitePay...';payLink().then(u=>{location.href=u}).catch(()=>{t.disabled=false;t.textContent='Tentar de novo';$('payErr').innerHTML='Não deu para abrir o pagamento agora. Copie o resumo e mande no <a href="https://ig.me/m/usemedcard">Instagram @usemedcard</a> que a gente envia o link.'});break}
     case 'copyOrd':navigator.clipboard.writeText($('ordTxt').textContent).then(()=>toast('Resumo copiado'),()=>toast('Não deu para copiar'));break;
     case 'newOrd':cart={};save();step='cart';form={nome:'',zap:'',end:'',pay:'pix'};render();break;
   }
@@ -494,6 +503,7 @@ document.addEventListener('change',e=>{if(e.target.name==='shipC'||e.target.name
 document.addEventListener('input',e=>{if(e.target.id==='cepSec'||e.target.id==='cepCart')e.target.value=fmtCep(e.target.value);if(e.target.closest('#ord')&&e.target.id in form)form[e.target.id]=e.target.value});
 render();
 }
+if(new URLSearchParams(location.search).has('pago')){cart={};save();toast('Pagamento recebido. Obrigada pelo pedido!')}
 </script>
 </body>
 </html>
